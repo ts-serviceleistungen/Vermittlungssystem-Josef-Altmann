@@ -176,3 +176,16 @@
     showToast('Excel-Auswertung wurde erstellt.');
   };
 })();
+
+// Der Export ist ausschließlich im Menüpunkt „Aufträge“ vorgesehen.
+// Die bisherige Export-Karte in „Firmen & Abrechnung“ wird dort ausgeblendet;
+// alle übrigen Abrechnungsfunktionen bleiben unverändert.
+const originalCompanyFinanceRenderer = window.renderCompanyFinance;
+if (typeof originalCompanyFinanceRenderer === 'function') {
+  window.renderCompanyFinance = function renderCompanyFinanceWithoutExcelCard() {
+    originalCompanyFinanceRenderer();
+    const oldExportCard = [...document.querySelectorAll('#main .panel')]
+      .find(panel => panel.querySelector('h3')?.textContent.trim() === 'Excel-Auswertung');
+    oldExportCard?.remove();
+  };
+}
