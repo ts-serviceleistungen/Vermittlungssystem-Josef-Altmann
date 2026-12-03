@@ -90,9 +90,43 @@
     const commissions = total(financeEntries, 'commission');
     const paid = total(financeEntries.filter(e => e.paid), 'commission');
     const wb = XLSX.utils.book_new();
+    wb.Props = { Title: 'Auftragsauswertung – Josef Altmann', Subject: 'Aufträge, Firmen und Vermittlungsprovisionen', Author: 'Vermittlungssystem Josef Altmann', Company: 'Josef Altmann' };
     const addSheet = (name, data, widths) => {
       const ws = XLSX.utils.json_to_sheet(data);
+      const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+      const headerStyle = {
+        font: { name: 'Aptos', bold: true, color: { rgb: 'FFFFFF' }, sz: 11 },
+        fill: { patternType: 'solid', fgColor: { rgb: '263746' } },
+        alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
+        border: { bottom: { style: 'medium', color: { rgb: 'C6A15B' } } }
+      };
+      const stripeStyle = {
+        fill: { patternType: 'solid', fgColor: { rgb: 'F1F4F7' } },
+        font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 }
+      };
+      const normalStyle = { font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 } };
+      for (let C = range.s.c; C <= range.e.c; C++) {
+        const cell = ws[XLSX.utils.encode_cell({ r: 0, c: C })];
+        if (cell) cell.s = headerStyle;
+      }
+      for (let R = 1; R <= range.e.r; R++) {
+        for (let C = range.s.c; C <= range.e.c; C++) {
+          const addr = XLSX.utils.encode_cell({ r: R, c: C });
+          const cell = ws[addr];
+          if (!cell) continue;
+          cell.s = R % 2 === 0 ? stripeStyle : normalStyle;
+          const header = String(ws[XLSX.utils.encode_cell({ r: 0, c: C })]?.v || '').toLowerCase();
+          if (cell.t === 'n' && /(wert|umsatz|provision|betrag|volumen)/.test(header)) {
+            cell.z = '#,##0.00 [$€-de-DE]';
+            cell.s = { ...cell.s, alignment: { horizontal: 'right', vertical: 'center' } };
+          } else if (cell.t === 'n' && /(anzahl|positionen|aufträge|jahr)/.test(header)) {
+            cell.z = '#,##0';
+          }
+        }
+      }
       if (widths) ws['!cols'] = widths.map(w => ({ wch: w }));
+      ws['!rows'] = [{ hpt: 30 }];
+      ws['!views'] = [{ state: 'frozen', ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' }];
       if (data.length) ws['!autofilter'] = { ref: ws['!ref'] };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
