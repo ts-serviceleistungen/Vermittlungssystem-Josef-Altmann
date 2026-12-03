@@ -438,6 +438,58 @@ function companyFinanceYear(companyId,year){
   orders.filter(o=>String(o.ausfuehrende_firma_id||'')===String(companyId)&&o.status!=='Storniert'&&orderMonth(o).slice(0,4)===year&&!orderHasPeriodForMonth(o.id,orderMonth(o))).forEach(o=>entries.push({vol:Number(o.auftragswert_netto||0),prov:Number(o.provision||0),paid:!!o.provision_bezahlt}));
   return entries.reduce((s,e)=>({count:s.count+1,vol:s.vol+e.vol,prov:s.prov+e.prov,paid:s.paid+(e.paid?e.prov:0)}),{count:0,vol:0,prov:0,paid:0});
 }
+
+function buildExcelReportEntries(){
+ const entries=[],byId=new Map(orders.map(o=>[String(o.id),o]));
+ periodAccounts.filter(a=>a.status!=='Storniert').forEach(a=>{
+  const o=byId.get(String(a.auftrag_id)),m=String(a.abrechnungsmonat||orderMonth(o)||'').slice(0,7);
+  if(!/^\d{4}-\d{2}$/.test(m))return;
+  const fid=periodCompanyId(a)??o?.ausfuehrende_firma_id??null;
+  entries.push({month:m,year:m.slice(0,4),quarter:m.slice(0,4)+'-Q'+Math.ceil(Number(m.slice(5,7))/3),orderId:a.auftrag_id,orderNumber:o?.auftragsnummer||'',customer:customerNameForOrder(o),area:o?.bereich||'',companyId:fid,company:companies.find(c=>String(c.id)===String(fid))?.firmenname||'Noch nicht zugeordnet',status:o?.status||a.status||'',volume:Number(a.auftragswert_netto??o?.auftragswert_netto??0),commission:Number(a.provision??o?.provision??0),paid:!!a.bezahlt,paymentDate:a.zahlungsdatum||o?.provisions_zahlungsdatum||'',source:'Abrechnungsperiode'});
+ });
+ orders.filter(o=>o.status!=='Storniert'&&!orderHasPeriodForMonth(o.id,orderMonth(o))).forEach(o=>{
+  const m=orderMonth(o);if(!/^\d{4}-\d{2}$/.test(m))return;
+  const fid=o.ausfuehrende_firma_id||null;
+  entries.push({month:m,year:m.slice(0,4),quarter:m.slice(0,4)+'-Q'+Math.ceil(Number(m.slice(5,7))/3),orderId:o.id,orderNumber:o.auftragsnummer||'',customer:customerNameForOrder(o),area:o.bereich||'',companyId:fid,company:companies.find(c=>String(c.id)===String(fid))?.firmenname||'Noch nicht zugeordnet',status:o.status||'',volume:Number(o.auftragswert_netto||0),commission:Number(o.provision||0),paid:!!o.provision_bezahlt,paymentDate:o.provisions_zahlungsdatum||'',source:'Auftrag'});
+ });
+ return entries.sort((a,b)=>a.month.localeCompare(b.month)||String(a.orderNumber).localeCompare(String(b.orderNumber),'de'));
+}
+function exportExcelReport(){
+ if(!isAdmin()){alert('Der Excel-Export ist nur für Administratoren verfügbar.');return;}
+ if(!window.XLSX){alert('Die Excel-Bibliothek konnte nicht geladen werden. Bitte Seite neu laden und erneut versuchen.');return;}
+ const year=document.getElementById('excelReportYear')?.value||'ALL',all=buildExcelReportEntries(),rows=year==='ALL'?all:all.filter(e=>e.year===year);
+ const selected=orders.filter(o=>year==='ALL'||orderMonth(o).slice(0,4)===year),active=selected.filter(o=>o.status!=='Storniert');
+ const open=active.filter(o=>!['Abgeschlossen','Abgerechnet'].includes(o.status));
+ const total=(a,k)=>a.reduce((s,x)=>s+Number(x[k]||0),0),volume=total(rows,'volume'),commission=total(rows,'commission'),paid=total(rows.filter(x=>x.paid),'commission');
+ const wb=XLSX.utils.book_new();
+ const sheet=(name,data,widths)=>{const ws=XLSX.utils.json_to_sheet(data);if(widths)ws['!cols']=widths.map(w=>({wch:w}));if(data.length)ws['!autofilter']={ref:ws['!ref']};XLSX.utils.book_append_sheet(wb,ws,name);};
+ sheet('Gesamtübersicht',[
+  {Kennzahl:'Auswertungszeitraum',Wert:year==='ALL'?'Alle Jahre':year},
+  {Kennzahl:'Aufträge insgesamt (einmalig gezählt)',Wert:selected.length},
+  {Kennzahl:'Aktive Aufträge',Wert:active.length},
+  {Kennzahl:'Offene Aufträge',Wert:open.length},
+  {Kennzahl:'Abgeschlossene Aufträge',Wert:active.filter(o=>['Abgeschlossen','Abgerechnet'].includes(o.status)).length},
+  {Kennzahl:'Stornierte Aufträge',Wert:selected.filter(o=>o.status==='Storniert').length},
+  {Kennzahl:'Abrechnungspositionen',Wert:rows.length},
+  {Kennzahl:'Auftragswert netto / Umsatzbasis',Wert:volume},
+  {Kennzahl:'Vermittlungsprovision (10 %)',Wert:commission},
+  {Kennzahl:'Provision bezahlt',Wert:paid},
+  {Kennzahl:'Provision offen',Wert:commission-paid},
+  {Kennzahl:'Hinweis',Wert:'Auftragswerte basieren auf dem erfassten Auftragswert netto. Wiederkehrende Abrechnungsperioden werden einzeln ausgewiesen; Aufträge ohne Periode werden einmalig berücksichtigt.'}
+ ],[40,100]);
+ sheet('Auftragsübersicht',selected.map(o=>({Auftragsnummer:o.auftragsnummer||'',Erstellt_am:o.erstellt_am||'',Geplanter_Beginn:o.geplanter_beginn||'',Abrechnungsmonat:orderMonth(o),Kunde:customerNameForOrder(o),Bereich:o.bereich||'',Ausführende_Firma:companyNameForOrder(o),Status:o.status||'',Beschreibung:o.beschreibung||'',Auftragswert_netto:Number(o.auftragswert_netto||0),Provision_10Prozent:Number(o.provision||0),Provision_abgerechnet:o.provision_abgerechnet?'Ja':'Nein',Provision_bezahlt:o.provision_bezahlt?'Ja':'Nein',Rechnungsdatum:o.provisions_rechnungsdatum||'',Zahlungsdatum:o.provisions_zahlungsdatum||''})),[18,22,20,16,28,28,30,25,48,20,20,20,18,18,18]);
+ const firms=new Map();
+ rows.forEach(e=>{const k=String(e.companyId||'unassigned');if(!firms.has(k))firms.set(k,{Firma:e.company,Aufträge_Abrechnungen:0,Auftragswert_netto:0,Provision_gesamt:0,Provision_bezahlt:0,Provision_offen:0});const r=firms.get(k);r.Aufträge_Abrechnungen++;r.Auftragswert_netto+=e.volume;r.Provision_gesamt+=e.commission;if(e.paid)r.Provision_bezahlt+=e.commission;else r.Provision_offen+=e.commission;});
+ sheet('Firmenauswertung',[...firms.values()].sort((a,b)=>a.Firma.localeCompare(b.Firma,'de')),[34,24,22,22,22,22]);
+ sheet('Provisionsdetails',rows.map(e=>({Monat:e.month,Quartal:e.quarter,Jahr:e.year,Auftragsnummer:e.orderNumber,Kunde:e.customer,Bereich:e.area,Firma:e.company,Status_Auftrag:e.status,Auftragswert_netto:e.volume,Vermittlungsprovision_10Prozent:e.commission,Provision_Status:e.paid?'Bezahlt':'Offen',Zahlungsdatum:e.paymentDate,Datenquelle:e.source})),[14,14,10,18,28,28,30,24,20,26,18,18,22]);
+ const aggregate=(key,label)=>{const m=new Map();rows.forEach(e=>{const k=key(e);if(!m.has(k))m.set(k,{[label]:k,Abrechnungspositionen:0,Auftragswert_netto:0,Provision_gesamt:0,Provision_bezahlt:0,Provision_offen:0});const r=m.get(k);r.Abrechnungspositionen++;r.Auftragswert_netto+=e.volume;r.Provision_gesamt+=e.commission;if(e.paid)r.Provision_bezahlt+=e.commission;else r.Provision_offen+=e.commission;});return [...m.values()].sort((a,b)=>String(a[label]).localeCompare(String(b[label])));};
+ sheet('Monatlich',aggregate(e=>e.month,'Monat'),[16,24,22,22,22,22]);
+ sheet('Quartalsweise',aggregate(e=>e.quarter,'Quartal'),[16,24,22,22,22,22]);
+ sheet('Jährlich',aggregate(e=>e.year,'Jahr'),[12,24,22,22,22,22]);
+ XLSX.writeFile(wb,'Josef-Altmann-Auswertung-'+(year==='ALL'?'alle-Jahre':year)+'.xlsx');
+ showToast('Excel-Auswertung wurde erstellt.');
+}
+
 function renderCompanyFinance(){
   const allMonths=new Set();
   periodAccounts.filter(a=>a.status!=='Storniert').forEach(a=>{const m=String(a.abrechnungsmonat||'').slice(0,7);if(/^\d{4}-\d{2}$/.test(m))allMonths.add(m)});
@@ -469,9 +521,12 @@ function renderCompanyFinance(){
       <details><summary style="cursor:pointer;font-weight:650;padding:5px 0">Aufträge und Abrechnungen für ${esc(monthLabelFor(selectedMonth))} anzeigen (${monthEntries.length})</summary><div class="table-wrap" style="margin-top:10px"><table class="table"><thead><tr><th>Auftrag</th><th>Kunde</th><th>Bereich</th><th>Auftragswert</th><th>Provision</th><th>Status</th><th>Zahlungsdatum</th><th>Aktion</th></tr></thead><tbody>${rows||'<tr><td colspan="8">Keine zugeordneten Aufträge oder Abrechnungen in diesem Monat.</td></tr>'}</tbody></table></div></details>
     </section>`;
   }).join('');
+
+  const reportYears=[...new Set([...orders.map(o=>orderMonth(o).slice(0,4)),...periodAccounts.map(a=>String(a.abrechnungsmonat||'').slice(0,4))].filter(y=>/^\\d{4}$/.test(y)))].sort((a,b)=>b.localeCompare(a));
+  const exportPanel='<div class="panel" style="margin-bottom:16px"><div class="panel-title-row"><div><h3 style="margin:0 0 5px">Excel-Auswertung</h3><p class="muted" style="margin:0">Aufträge, Firmenumsätze, 10-%-Provisionen sowie Monats-, Quartals- und Jahresübersichten als Excel-Datei exportieren.</p></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><select id="excelReportYear" aria-label="Auswertungsjahr" style="padding:10px 12px;border:1px solid #d7dfeb;border-radius:8px;background:white"><option value="ALL">Alle Jahre</option>'+reportYears.map(y=>'<option value="'+esc(y)+'">'+esc(y)+'</option>').join('')+'</select><button class="primary" onclick="exportExcelReport()">Excel herunterladen</button></div></div></div>';
   const unassigned=orders.filter(o=>!o.ausfuehrende_firma_id&&o.status!=='Storniert');
   const unassignedHtml=unassigned.length?`<details class="panel" style="margin-bottom:16px"><summary style="cursor:pointer;font-weight:650">Nicht zugeordnete Aufträge (${unassigned.length})</summary><div class="table-wrap" style="margin-top:10px"><table class="table"><thead><tr><th>Auftrag</th><th>Kunde</th><th>Bereich</th><th>Auftragswert</th></tr></thead><tbody>${unassigned.map(o=>`<tr><td><button class="secondary" onclick="showOrder('${o.id}')">${esc(o.auftragsnummer||'—')}</button></td><td>${esc(customerNameForOrder(o))}</td><td>${esc(o.bereich||'—')}</td><td>${money(o.auftragswert_netto)}</td></tr>`).join('')}</tbody></table></div></details>`:'';
-  $('#main').innerHTML=page('Firmen & Abrechnung',`<div class="panel" style="margin-bottom:16px"><div class="panel-title-row"><div><h3 style="margin-bottom:5px">Firmenübersicht</h3><p class="muted" style="margin:0">Jede Firma zeigt rechts ihre Jahreswerte. Wähle innerhalb der Firmenkarte einen Monat, um Monatsumsatz, Provision und die dazugehörigen Aufträge zu sehen.</p></div><button class="secondary" onclick="generatePeriodsNow()">Abrechnungen prüfen</button></div></div>${companyCards||'<div class="panel">Noch keine Firmen angelegt.</div>'}${unassignedHtml}`);
+  $('#main').innerHTML=page('Firmen & Abrechnung',exportPanel+`<div class="panel" style="margin-bottom:16px"><div class="panel-title-row"><div><h3 style="margin-bottom:5px">Firmenübersicht</h3><p class="muted" style="margin:0">Jede Firma zeigt rechts ihre Jahreswerte. Wähle innerhalb der Firmenkarte einen Monat, um Monatsumsatz, Provision und die dazugehörigen Aufträge zu sehen.</p></div><button class="secondary" onclick="generatePeriodsNow()">Abrechnungen prüfen</button></div></div>${companyCards||'<div class="panel">Noch keine Firmen angelegt.</div>'}${unassignedHtml}`);
 }
 function setCompanyFinanceMonth(companyId,month){companyMonthSelections[companyId]=month;renderCompanyFinance()}
 async function togglePeriodPaid(id,paid){
