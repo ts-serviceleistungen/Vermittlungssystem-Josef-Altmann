@@ -92,19 +92,29 @@
     const wb = XLSX.utils.book_new();
     wb.Props = { Title: 'Auftragsauswertung – Josef Altmann', Subject: 'Aufträge, Firmen und Vermittlungsprovisionen', Author: 'Vermittlungssystem Josef Altmann', Company: 'Josef Altmann' };
     const addSheet = (name, data, widths) => {
-      const ws = XLSX.utils.json_to_sheet(data);
+      // Leere Auswertungen erhalten einen Hinweis statt eines komplett leeren Tabellenblatts.
+      const sheetData = data.length ? data : [{ Hinweis: 'Für die gewählten Filter sind keine Daten vorhanden.' }];
+      const ws = XLSX.utils.json_to_sheet(sheetData);
       const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
       const headerStyle = {
         font: { name: 'Aptos', bold: true, color: { rgb: 'FFFFFF' }, sz: 11 },
-        fill: { patternType: 'solid', fgColor: { rgb: '263746' } },
+        fill: { patternType: 'solid', fgColor: { rgb: '89939B' } },
         alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
-        border: { bottom: { style: 'medium', color: { rgb: 'C6A15B' } } }
+        border: {
+          bottom: { style: 'medium', color: { rgb: 'C6A15B' } },
+          top: { style: 'thin', color: { rgb: 'D9DEE2' } }
+        }
       };
       const stripeStyle = {
-        fill: { patternType: 'solid', fgColor: { rgb: 'F1F4F7' } },
-        font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 }
+        fill: { patternType: 'solid', fgColor: { rgb: 'EEF1F3' } },
+        font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 },
+        border: { bottom: { style: 'hair', color: { rgb: 'D9DEE2' } } }
       };
-      const normalStyle = { font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 } };
+      const normalStyle = {
+        fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
+        font: { name: 'Aptos', color: { rgb: '263746' }, sz: 10 },
+        border: { bottom: { style: 'hair', color: { rgb: 'E3E7EA' } } }
+      };
       for (let C = range.s.c; C <= range.e.c; C++) {
         const cell = ws[XLSX.utils.encode_cell({ r: 0, c: C })];
         if (cell) cell.s = headerStyle;
@@ -125,9 +135,11 @@
         }
       }
       if (widths) ws['!cols'] = widths.map(w => ({ wch: w }));
-      ws['!rows'] = [{ hpt: 30 }];
+      ws['!rows'] = Array.from({ length: range.e.r + 1 }, (_, index) => ({ hpt: index === 0 ? 32 : 22 }));
       ws['!views'] = [{ state: 'frozen', ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' }];
-      if (data.length) ws['!autofilter'] = { ref: ws['!ref'] };
+      ws['!autofilter'] = { ref: ws['!ref'] };
+      ws['!sheetView'] = { showGridLines: false };
+      ws['!tabColor'] = { rgb: 'C6A15B' };
       XLSX.utils.book_append_sheet(wb, ws, name);
     };
 
