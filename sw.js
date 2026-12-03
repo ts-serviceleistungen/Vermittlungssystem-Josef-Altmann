@@ -1,6 +1,6 @@
-const CACHE = 'vermittlungssystem-v11';
+const CACHE = 'vermittlungssystem-v12';
 const APP_SHELL = [
-  './', './index.html', './style.css?v=notify2', './app.js?v=excel-export1', './orders-export.js?v=2', './config.js', './manifest.json',
+  './', './index.html', './style.css?v=notify2', './app.js?v=excel-export1', './orders-export.js?v=3', './config.js', './manifest.json',
   './icon-192.png', './icon-512.png'
 ];
 
