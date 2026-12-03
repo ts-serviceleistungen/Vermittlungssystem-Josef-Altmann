@@ -2,7 +2,7 @@
 // Die Auftragsart wird aus dem bestehenden Feld „bereich“ gelesen und dynamisch angeboten.
 (function () {
   function orderExportYears() {
-    return [...new Set((orders || []).map(o => String(orderMonth(o) || '').slice(0, 4)).filter(y => /^\\d{4}$/.test(y)))]
+    return [...new Set((orders || []).map(o => String(orderMonth(o) || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)))]
       .sort((a, b) => b.localeCompare(a));
   }
 
